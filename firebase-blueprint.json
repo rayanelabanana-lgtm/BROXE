@@ -1,0 +1,161 @@
+{
+  "entities": {
+    "AccessCodes": {
+      "title": "AccessCodes",
+      "description": "Secret access codes managed exclusively by the BROXE owner creator.",
+      "type": "object",
+      "properties": {
+        "creatorCode": { "type": "string", "description": "Secret code allowing a trusted collaborator to publish/manage garments." },
+        "courierCode": { "type": "string", "description": "Secret code allowing a courier to access the dedicated delivery space." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Written with FieldValue.serverTimestamp()." }
+      },
+      "required": ["creatorCode", "courierCode", "updatedAt"]
+    },
+    "RoleGrant": {
+      "title": "RoleGrant",
+      "description": "Immutable role badge granted when a signed-in user redeems a valid secret access code.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "displayName": { "type": "string" },
+        "role": { "type": "string", "enum": ["EDITOR", "COURIER"] },
+        "codeUsed": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "role", "codeUsed", "createdAt"]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private user profile for a BROXE account (PII isolated to owner).",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the user." },
+        "fullName": { "type": "string", "description": "Display name." },
+        "phone": { "type": "string", "description": "Optional phone number for delivery contact." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Written with FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Written with FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "fullName", "phone", "createdAt", "updatedAt"]
+    },
+    "CartItem": {
+      "title": "CartItem",
+      "description": "Selected garment inside a user's private shopping bag.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "productId": { "type": "string" },
+        "size": { "type": "string" },
+        "color": { "type": "string" },
+        "quantity": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "productId", "size", "color", "quantity", "createdAt", "updatedAt"]
+    },
+    "Product": {
+      "title": "Product",
+      "description": "Garment published by the owner creator or an authorized editor.",
+      "type": "object",
+      "properties": {
+        "creatorUid": { "type": "string" },
+        "title": { "type": "string" },
+        "category": { "type": "string", "enum": ["HOODIES", "JACKETS", "PANTS", "TSHIRTS", "ACCESSORIES"] },
+        "priceEur": { "type": "number" },
+        "stock": { "type": "integer" },
+        "newDrop": { "type": "boolean" },
+        "description": { "type": "string" },
+        "details": { "type": "string" },
+        "sizesCsv": { "type": "string" },
+        "sizeStockCsv": { "type": "string", "description": "Optional per-size stock map formatted as XS:2,S:4,M:6." },
+        "quality": { "type": "string", "description": "Optional garment quality/fabric label (e.g., Coton bio 480g/m²)." },
+        "fitGuide": { "type": "string", "description": "Optional fit/sizing guidance (e.g., Oversize — prenez votre taille habituelle)." },
+        "colorName": { "type": "string" },
+        "imageRef": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["creatorUid", "title", "category", "priceEur", "stock", "newDrop", "description", "details", "sizesCsv", "colorName", "imageRef", "createdAt", "updatedAt"]
+    },
+    "Order": {
+      "title": "Order",
+      "description": "Fixed-price clothing order with payment choice and live courier tracking.",
+      "type": "object",
+      "properties": {
+        "orderCode": { "type": "string" },
+        "clientUid": { "type": "string" },
+        "courierUid": { "type": "string" },
+        "clientName": { "type": "string" },
+        "clientPhone": { "type": "string" },
+        "deliveryAddress": { "type": "string" },
+        "landmarkNotes": { "type": "string" },
+        "itemsSummary": { "type": "string" },
+        "subtotalEur": { "type": "number" },
+        "deliveryFeeEur": { "type": "number" },
+        "totalEur": { "type": "number" },
+        "paymentMethod": { "type": "string", "enum": ["CARD", "CASH"] },
+        "cashChangeNote": { "type": "string" },
+        "status": { "type": "string", "enum": ["CONFIRMED", "PREPARING", "PICKED_UP", "ON_THE_WAY", "DELIVERED"] },
+        "courierName": { "type": "string" },
+        "courierProgress": { "type": "number" },
+        "etaMinutes": { "type": "integer" },
+        "clientLat": { "type": "number" },
+        "clientLng": { "type": "number" },
+        "courierLat": { "type": "number" },
+        "courierLng": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orderCode", "clientUid", "courierUid", "clientName", "clientPhone", "deliveryAddress", "landmarkNotes", "itemsSummary", "subtotalEur", "deliveryFeeEur", "totalEur", "paymentMethod", "cashChangeNote", "status", "courierName", "courierProgress", "etaMinutes", "createdAt", "updatedAt"]
+    },
+    "DeliveryMessage": {
+      "title": "DeliveryMessage",
+      "description": "Direct guidance chat message between client and courier (no negotiation).",
+      "type": "object",
+      "properties": {
+        "orderId": { "type": "string" },
+        "clientUid": { "type": "string" },
+        "courierUid": { "type": "string" },
+        "senderUid": { "type": "string" },
+        "senderRole": { "type": "string", "enum": ["CLIENT", "COURIER", "CREATOR"] },
+        "senderName": { "type": "string" },
+        "text": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orderId", "clientUid", "courierUid", "senderUid", "senderRole", "senderName", "text", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/app_config/{configId}": {
+      "schema": { "$ref": "#/entities/AccessCodes" },
+      "description": "Owner-only secret access codes document (access_codes)."
+    },
+    "/authorized_editors/{uid}": {
+      "schema": { "$ref": "#/entities/RoleGrant" },
+      "description": "Users granted garment-publishing access via the creator secret code."
+    },
+    "/authorized_couriers/{uid}": {
+      "schema": { "$ref": "#/entities/RoleGrant" },
+      "description": "Users granted courier space access via the courier secret code."
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Owner-only user profile document."
+    },
+    "/users/{userId}/cart/{itemId}": {
+      "schema": { "$ref": "#/entities/CartItem" },
+      "description": "Owner-only shopping bag items."
+    },
+    "/products/{productId}": {
+      "schema": { "$ref": "#/entities/Product" },
+      "description": "BROXE catalog published strictly by the owner creator or authorized editors."
+    },
+    "/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/Order" },
+      "description": "Fixed-price orders with payment choice and delivery coordinates."
+    },
+    "/orders/{orderId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/DeliveryMessage" },
+      "description": "Direct delivery coordination chat between client and courier."
+    }
+  }
+}

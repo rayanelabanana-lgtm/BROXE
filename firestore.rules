@@ -1,0 +1,372 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Global Helpers ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    // Sole master owner creator (verified Google email only)
+    function isOwnerCreator() {
+      return isSignedIn() &&
+        ('email' in request.auth.token) &&
+        ('email_verified' in request.auth.token) &&
+        request.auth.token.email == 'rayanelabanana@gmail.com' &&
+        request.auth.token.email_verified == true;
+    }
+
+    // Collaborator granted Studio Créateur access via the owner's secret creator code
+    function isAuthorizedEditor() {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/authorized_editors/$(request.auth.uid));
+    }
+
+    // Courier granted Espace Livreur access via the owner's secret courier code
+    function isAuthorizedCourier() {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/authorized_couriers/$(request.auth.uid));
+    }
+
+    function canManageCatalog() {
+      return isOwnerCreator() || isAuthorizedEditor();
+    }
+
+    function canAccessCourierSpace() {
+      return isOwnerCreator() || isAuthorizedCourier();
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isOptionalNumber(data, field, minVal, maxVal) {
+      return !(field in data) || (data[field] is number && data[field] >= minVal && data[field] <= maxVal);
+    }
+
+    function isOptionalString(data, field, maxLen) {
+      return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    // --- Entity Validators ---
+    function isValidAccessCodes(data) {
+      return data.creatorCode is string && data.creatorCode.size() >= 4 && data.creatorCode.size() <= 32 &&
+        data.courierCode is string && data.courierCode.size() >= 4 && data.courierCode.size() <= 32 &&
+        data.creatorCode != data.courierCode &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidRoleGrant(data, expectedRole) {
+      return data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+        data.role == expectedRole &&
+        data.codeUsed is string && data.codeUsed.size() >= 4 && data.codeUsed.size() <= 32 &&
+        isValidTimestamp(data.createdAt);
+    }
+
+    function isValidUserProfile(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 80 &&
+        data.phone is string && data.phone.size() <= 30 &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidCartItem(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.productId is string && data.productId.size() >= 1 && data.productId.size() <= 128 &&
+        data.size is string && data.size.size() >= 1 && data.size.size() <= 10 &&
+        data.color is string && data.color.size() >= 1 && data.color.size() <= 40 &&
+        data.quantity is int && data.quantity >= 1 && data.quantity <= 50 &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidProduct(data) {
+      return data.creatorUid is string && data.creatorUid.size() >= 1 && data.creatorUid.size() <= 128 &&
+        data.title is string && data.title.size() >= 2 && data.title.size() <= 80 &&
+        data.category in ['HOODIES', 'JACKETS', 'PANTS', 'TSHIRTS', 'ACCESSORIES'] &&
+        data.priceEur is number && data.priceEur > 0 && data.priceEur <= 10000 &&
+        data.stock is int && data.stock >= 0 && data.stock <= 10000 &&
+        data.newDrop is bool &&
+        data.description is string && data.description.size() <= 1000 &&
+        data.details is string && data.details.size() <= 500 &&
+        data.sizesCsv is string && data.sizesCsv.size() >= 1 && data.sizesCsv.size() <= 40 &&
+        isOptionalString(data, 'sizeStockCsv', 200) &&
+        isOptionalString(data, 'quality', 120) &&
+        isOptionalString(data, 'fitGuide', 120) &&
+        data.colorName is string && data.colorName.size() >= 1 && data.colorName.size() <= 60 &&
+        data.imageRef is string && data.imageRef.size() >= 1 && data.imageRef.size() <= 500 &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidOrder(data) {
+      return data.orderCode is string && data.orderCode.size() >= 4 && data.orderCode.size() <= 20 &&
+        data.clientUid is string && data.clientUid.size() >= 1 && data.clientUid.size() <= 128 &&
+        data.courierUid is string && data.courierUid.size() <= 128 &&
+        data.clientName is string && data.clientName.size() >= 1 && data.clientName.size() <= 80 &&
+        data.clientPhone is string && data.clientPhone.size() >= 6 && data.clientPhone.size() <= 30 &&
+        data.deliveryAddress is string && data.deliveryAddress.size() >= 5 && data.deliveryAddress.size() <= 250 &&
+        data.landmarkNotes is string && data.landmarkNotes.size() <= 400 &&
+        data.itemsSummary is string && data.itemsSummary.size() >= 1 && data.itemsSummary.size() <= 2000 &&
+        data.subtotalEur is number && data.subtotalEur > 0 && data.subtotalEur <= 50000 &&
+        data.deliveryFeeEur is number && data.deliveryFeeEur >= 0 && data.deliveryFeeEur <= 100 &&
+        data.totalEur is number && data.totalEur > 0 && data.totalEur <= 50100 &&
+        data.paymentMethod in ['CARD', 'CASH'] &&
+        data.cashChangeNote is string && data.cashChangeNote.size() <= 120 &&
+        data.status in ['CONFIRMED', 'PREPARING', 'PICKED_UP', 'ON_THE_WAY', 'DELIVERED'] &&
+        data.courierName is string && data.courierName.size() >= 1 && data.courierName.size() <= 80 &&
+        data.courierProgress is number && data.courierProgress >= 0 && data.courierProgress <= 1 &&
+        data.etaMinutes is int && data.etaMinutes >= 0 && data.etaMinutes <= 240 &&
+        isOptionalNumber(data, 'clientLat', -90, 90) &&
+        isOptionalNumber(data, 'clientLng', -180, 180) &&
+        isOptionalNumber(data, 'courierLat', -90, 90) &&
+        isOptionalNumber(data, 'courierLng', -180, 180) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidMessage(data) {
+      return data.orderId is string && data.orderId.size() >= 1 && data.orderId.size() <= 128 &&
+        data.clientUid is string && data.clientUid.size() >= 1 && data.clientUid.size() <= 128 &&
+        data.courierUid is string && data.courierUid.size() <= 128 &&
+        data.senderUid is string && data.senderUid.size() >= 1 && data.senderUid.size() <= 128 &&
+        data.senderRole in ['CLIENT', 'COURIER', 'CREATOR'] &&
+        data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 80 &&
+        data.text is string && data.text.size() >= 1 && data.text.size() <= 500 &&
+        isValidTimestamp(data.createdAt);
+    }
+
+    // --- /app_config/access_codes (Strictly readable & writable by owner creator only) ---
+    match /app_config/access_codes {
+      allow get: if isOwnerCreator();
+      allow list: if false;
+      allow create, update: if isOwnerCreator() &&
+        incoming().keys().hasAll(['creatorCode', 'courierCode', 'updatedAt']) &&
+        incoming().keys().hasOnly(['creatorCode', 'courierCode', 'updatedAt']) &&
+        isValidAccessCodes(incoming());
+      allow delete: if false;
+    }
+
+    // --- /authorized_editors/{uid} (Redeemed via server-checked creatorCode) ---
+    match /authorized_editors/{uid} {
+      allow get: if (isOwner(uid) || isOwnerCreator()) && isValidId(uid);
+      allow list: if isOwnerCreator();
+      allow create: if isOwner(uid) && isValidId(uid) &&
+        incoming().uid == request.auth.uid &&
+        incoming().keys().hasAll(['uid', 'displayName', 'role', 'codeUsed', 'createdAt']) &&
+        incoming().keys().hasOnly(['uid', 'displayName', 'role', 'codeUsed', 'createdAt']) &&
+        isValidRoleGrant(incoming(), 'EDITOR') &&
+        exists(/databases/$(database)/documents/app_config/access_codes) &&
+        incoming().codeUsed == get(/databases/$(database)/documents/app_config/access_codes).data.creatorCode;
+      allow update: if false;
+      allow delete: if (isOwnerCreator() || isOwner(uid)) && isValidId(uid);
+    }
+
+    // --- /authorized_couriers/{uid} (Redeemed via server-checked courierCode) ---
+    match /authorized_couriers/{uid} {
+      allow get: if (isOwner(uid) || isOwnerCreator()) && isValidId(uid);
+      allow list: if isOwnerCreator();
+      allow create: if isOwner(uid) && isValidId(uid) &&
+        incoming().uid == request.auth.uid &&
+        incoming().keys().hasAll(['uid', 'displayName', 'role', 'codeUsed', 'createdAt']) &&
+        incoming().keys().hasOnly(['uid', 'displayName', 'role', 'codeUsed', 'createdAt']) &&
+        isValidRoleGrant(incoming(), 'COURIER') &&
+        exists(/databases/$(database)/documents/app_config/access_codes) &&
+        incoming().codeUsed == get(/databases/$(database)/documents/app_config/access_codes).data.courierCode;
+      allow update: if false;
+      allow delete: if (isOwnerCreator() || isOwner(uid)) && isValidId(uid);
+    }
+
+    // --- /users/{userId} (PII strictly owner-only) ---
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+
+      allow create: if isOwner(userId) && isValidId(userId) &&
+        incoming().userId == request.auth.uid &&
+        incoming().keys().hasAll(['userId', 'fullName', 'phone', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'fullName', 'phone', 'createdAt', 'updatedAt']) &&
+        isValidUserProfile(incoming());
+
+      allow update: if isOwner(userId) && isValidId(userId) &&
+        isValidUserProfile(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'phone', 'updatedAt']);
+
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      // --- /users/{userId}/cart/{itemId} ---
+      match /cart/{itemId} {
+        allow get: if isOwner(userId) && isValidId(itemId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) && isValidId(itemId) &&
+          incoming().userId == request.auth.uid &&
+          incoming().keys().hasAll(['userId', 'productId', 'size', 'color', 'quantity', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'productId', 'size', 'color', 'quantity', 'createdAt', 'updatedAt']) &&
+          isValidCartItem(incoming());
+
+        allow update: if isOwner(userId) && isValidId(itemId) &&
+          isValidCartItem(incoming()) &&
+          incoming().userId == existing().userId &&
+          incoming().productId == existing().productId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['size', 'color', 'quantity', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(itemId);
+      }
+    }
+
+    // --- /products/{productId} (Readable by signed-in users, writable by Owner Creator or Authorized Editor) ---
+    match /products/{productId} {
+      allow get: if isSignedIn() && isValidId(productId);
+      allow list: if isSignedIn() && resource.data.priceEur > 0;
+
+      allow create: if canManageCatalog() && isValidId(productId) &&
+        incoming().creatorUid == request.auth.uid &&
+        incoming().keys().hasAll(['creatorUid', 'title', 'category', 'priceEur', 'stock', 'newDrop', 'description', 'details', 'sizesCsv', 'colorName', 'imageRef', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['creatorUid', 'title', 'category', 'priceEur', 'stock', 'newDrop', 'description', 'details', 'sizesCsv', 'sizeStockCsv', 'quality', 'fitGuide', 'colorName', 'imageRef', 'createdAt', 'updatedAt']) &&
+        isValidProduct(incoming());
+
+      allow update: if canManageCatalog() && isValidId(productId) &&
+        isValidProduct(incoming()) &&
+        incoming().creatorUid == existing().creatorUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'category', 'priceEur', 'stock', 'newDrop',
+          'description', 'details', 'sizesCsv', 'sizeStockCsv', 'quality', 'fitGuide', 'colorName', 'imageRef', 'updatedAt'
+        ]);
+
+      allow delete: if canManageCatalog() && isValidId(productId);
+    }
+
+    // --- /orders/{orderId} ---
+    match /orders/{orderId} {
+      allow get: if isSignedIn() && isValidId(orderId) && (
+        existing().clientUid == request.auth.uid ||
+        existing().courierUid == request.auth.uid ||
+        canAccessCourierSpace()
+      );
+      allow list: if isSignedIn() && (
+        resource.data.clientUid == request.auth.uid ||
+        resource.data.courierUid == request.auth.uid ||
+        canAccessCourierSpace()
+      );
+
+      allow create: if isSignedIn() && isValidId(orderId) &&
+        incoming().clientUid == request.auth.uid &&
+        incoming().status == 'CONFIRMED' &&
+        incoming().courierProgress >= 0 && incoming().courierProgress <= 0.2 &&
+        incoming().keys().hasAll([
+          'orderCode', 'clientUid', 'courierUid', 'clientName', 'clientPhone',
+          'deliveryAddress', 'landmarkNotes', 'itemsSummary', 'subtotalEur',
+          'deliveryFeeEur', 'totalEur', 'paymentMethod', 'cashChangeNote',
+          'status', 'courierName', 'courierProgress', 'etaMinutes',
+          'createdAt', 'updatedAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'orderCode', 'clientUid', 'courierUid', 'clientName', 'clientPhone',
+          'deliveryAddress', 'landmarkNotes', 'itemsSummary', 'subtotalEur',
+          'deliveryFeeEur', 'totalEur', 'paymentMethod', 'cashChangeNote',
+          'status', 'courierName', 'courierProgress', 'etaMinutes',
+          'clientLat', 'clientLng', 'courierLat', 'courierLng',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidOrder(incoming());
+
+      allow update: if isSignedIn() && isValidId(orderId) &&
+        isValidOrder(incoming()) &&
+        incoming().clientUid == existing().clientUid &&
+        incoming().orderCode == existing().orderCode &&
+        incoming().itemsSummary == existing().itemsSummary &&
+        incoming().subtotalEur == existing().subtotalEur &&
+        incoming().deliveryFeeEur == existing().deliveryFeeEur &&
+        incoming().totalEur == existing().totalEur &&
+        incoming().paymentMethod == existing().paymentMethod &&
+        incoming().createdAt == existing().createdAt &&
+        (
+          // Tier 1: Owner Creator manages order status, courier assignment & live tracking
+          (isOwnerCreator() && incoming().diff(existing()).affectedKeys().hasOnly([
+            'status', 'courierUid', 'courierName', 'courierProgress', 'etaMinutes',
+            'courierLat', 'courierLng', 'updatedAt'
+          ])) ||
+          // Tier 2: Authorized Courier can claim delivery, update status & GPS while active
+          (existing().status != 'DELIVERED' &&
+            isAuthorizedCourier() &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'courierUid', 'courierName', 'courierProgress', 'etaMinutes',
+              'courierLat', 'courierLng', 'updatedAt'
+            ])) ||
+          // Tier 3: Client updates delivery landmarks & GPS pin while order is active (no price/status edits)
+          (existing().status != 'DELIVERED' &&
+            existing().clientUid == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'landmarkNotes', 'clientPhone', 'clientLat', 'clientLng', 'updatedAt'
+            ]))
+        );
+
+      allow delete: if isOwnerCreator() && isValidId(orderId);
+
+      // --- /orders/{orderId}/messages/{messageId} ---
+      match /messages/{messageId} {
+        allow get: if isSignedIn() && isValidId(orderId) && isValidId(messageId) && (
+          existing().clientUid == request.auth.uid ||
+          existing().courierUid == request.auth.uid ||
+          canAccessCourierSpace()
+        );
+        allow list: if isSignedIn() && (
+          resource.data.clientUid == request.auth.uid ||
+          resource.data.courierUid == request.auth.uid ||
+          canAccessCourierSpace()
+        );
+
+        allow create: if isSignedIn() && isValidId(orderId) && isValidId(messageId) &&
+          isValidMessage(incoming()) &&
+          incoming().orderId == orderId &&
+          incoming().senderUid == request.auth.uid &&
+          incoming().keys().hasAll([
+            'orderId', 'clientUid', 'courierUid', 'senderUid',
+            'senderRole', 'senderName', 'text', 'createdAt'
+          ]) &&
+          incoming().keys().hasOnly([
+            'orderId', 'clientUid', 'courierUid', 'senderUid',
+            'senderRole', 'senderName', 'text', 'createdAt'
+          ]) &&
+          (
+            incoming().clientUid == request.auth.uid ||
+            incoming().courierUid == request.auth.uid ||
+            canAccessCourierSpace()
+          ) &&
+          exists(/databases/$(database)/documents/orders/$(orderId)) &&
+          get(/databases/$(database)/documents/orders/$(orderId)).data.clientUid == incoming().clientUid;
+
+        allow update, delete: if false;
+      }
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "BROXE",
+  "description": "Boutique vestimentaire BROXE avec catalogue exclusif du créateur, paiement par carte ou espèces, suivi de localisation et chat direct avec le livreur.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
